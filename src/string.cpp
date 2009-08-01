@@ -56,25 +56,24 @@ namespace std {
 // mLength is the number of char in the string, excluding the terminating '\0'.
 //
 // TODO: replace the overflow checks with some better named macros.
-
-
-// Allocate num + 1number of bytes for the string. Update mCapacity.
+//
+// Allocate n + 1 number of bytes for the string. Update mCapacity.
 // Ensure that mCapacity + 1 and mLength + 1 is accessible.
 // In case of error the original state of the string is restored.
-// @param num Number of bytes requested. String allocate num + 1 to hold
+// @param n Number of bytes requested. String allocate n + 1 to hold
 //            the terminating '\0'.
 // @return true if the buffer could be allocated, false otherwise.
-bool string::SafeMalloc(size_t num)
+bool string::SafeMalloc(size_type n)
 {
     // Not empty and no overflow
-    if (num > 0 && num + 1 > num)
+    if (n > 0 && n + 1 > n)
     {
-        char *oldData = mData;
+        value_type *oldData = mData;
 
-        mData = static_cast<char *>(::malloc(num + 1));
+        mData = static_cast<value_type *>(::malloc(n + 1));
         if (NULL != mData)
         {
-            mCapacity = num;
+            mCapacity = n;
             return true;
         }
         mData = oldData;  // roll back
@@ -82,31 +81,39 @@ bool string::SafeMalloc(size_t num)
     return false;
 }
 
-// Resize the buffer pointed by mData if num >= mLength.
+// Resize the buffer pointed by mData if n >= mLength.
 // mData points to an allocated buffer or the empty string.
-// @param num The number of bytes for the internal buffer.
-//            Must be > mLength.
-void string::SafeRealloc(size_t num)
+// @param n The number of bytes for the internal buffer.
+//            Must be > mLength and > 0.
+void string::SafeRealloc(size_type n)
 {
-    // Different capacity, at least greater than mLength and no
-    // overflow
-    if (num != mCapacity && num >= mLength && num + 1 > num)
-    {
-        char *oldData = mData;
+    // truncation or nothing to do or n too big (overflow)
+    if (n < mLength || n == mCapacity || n + 1 < n) {
+        return;
+    }
 
-        if (SafeMalloc(num))
-        {
-            if (mLength > 0)
-            {
-                memcpy(mData, oldData, mLength + 1);
-            }
-            mData[mLength] = '\0';
-            SafeFree(oldData);
+    if (kEmptyString == mData)
+    {
+        if (SafeMalloc(n)) {
+            *mData = '\0';
         }
+        return;
+    }
+
+    value_type *oldData = mData;
+
+    mData = static_cast<char*>(::realloc(mData, n + 1));
+    if (NULL == mData) // reallocate failed.
+    {
+        mData = oldData;
+    }
+    else
+    {
+        mCapacity = n;
     }
 }
 
-void string::SafeFree(char *buffer)
+void string::SafeFree(value_type *buffer)
 {
     if (buffer != kEmptyString)
     {
@@ -116,7 +123,7 @@ void string::SafeFree(char *buffer)
 
 // If the memory is on the heap, release it. Do nothing we we point at the empty
 // string. On return mData points to str.
-void string::ResetTo(char *str)
+void string::ResetTo(value_type *str)
 {
     SafeFree(mData);
     mData = str;
@@ -129,34 +136,27 @@ void string::ConstructEmptyString()
     mCapacity = 0;
 }
 
-void string::Constructor(const char *str, size_t num)
-{
-    Constructor(str, 0, num);
-}
-
-
-void string::Constructor(const char *str, size_t pos, size_t num)
+void string::Constructor(const value_type *str, size_type pos, size_type n)
 {
     // Enough data and no overflow
-
-    if (SafeMalloc(num))
+    if (SafeMalloc(n))
     {
-        memcpy(mData, str + pos, num);
-        mLength = num;
+        memcpy(mData, str + pos, n);
+        mLength = n;
         mData[mLength] = '\0';
         return;  // Success
     }
     ConstructEmptyString();
 }
 
-void string::Constructor(size_t num, char c)
+void string::Constructor(size_type n, char c)
 {
     // Enough data and no overflow
 
-    if (SafeMalloc(num))
+    if (SafeMalloc(n))
     {
-        memset(mData, c, num);
-        mLength = num;
+        memset(mData, c, n);
+        mLength = n;
         mData[mLength] = '\0';
         return;  // Success
     }
@@ -168,40 +168,29 @@ string::string()
     ConstructEmptyString();
 }
 
-string::string(const string& str)
+string::string(const string& str, size_type pos, size_type n)
 {
-    Constructor(str.mData, str.mLength);
+    if (pos < str.mLength)
+    {
+        if (npos == n)
+        {
+            Constructor(str.mData, pos , str.mLength - pos);
+            return;
+        }
+        else if (n <= (str.mLength - pos))
+        {
+            Constructor(str.mData, pos , n);
+            return;
+        }
+    }
+    ConstructEmptyString();
 }
 
-string::string(const string& str, size_t idx, size_t num)
-{
-    if (idx < str.mLength && num <= (str.mLength - idx))
-    {
-        Constructor(str.mData + idx , num);
-    }
-    else
-    {
-        ConstructEmptyString();
-    }
-}
-
-string::string(const string& str, size_t idx)
-{
-    if (idx < str.mLength)
-    {
-        Constructor(str.mData, idx, str.mLength - idx);
-    }
-    else
-    {
-        ConstructEmptyString();
-    }
-}
-
-string::string(const char *str)
+string::string(const value_type *str)
 {
     if (NULL != str)
     {
-        Constructor(str, strlen(str));
+        Constructor(str, 0, strlen(str));
     }
     else
     {
@@ -209,22 +198,29 @@ string::string(const char *str)
     }
 }
 
-string::string(const char *str, size_t num)
+string::string(const value_type *str, size_type n)
 {
-    Constructor(str, num);
+    if (npos != n)
+    {
+        Constructor(str, 0, n);
+    }
+    else
+    {
+        ConstructEmptyString();  // standard requires we throw length_error here.
+    }
 }
 
 // Char repeat constructor.
-string::string(size_t num, char c)
+string::string(size_type n, char c)
 {
-    Constructor(num, c);
+    Constructor(n, c);
 }
 
-string::string(const char *begin, const char *end)
+string::string(const value_type *begin, const value_type *end)
 {
     if (begin < end)
     {
-        Constructor(begin, end - begin);
+        Constructor(begin, 0, end - begin);
     }
     else
     {
@@ -244,12 +240,38 @@ void string::clear()
     ResetTo(kEmptyString);
 }
 
-void string::Append(const char *str, size_t len)
+string& string::erase(size_type pos, size_type n)
 {
-    const size_t total_len = mLength + len;
+    if (pos >= mLength || 0 == n)
+    {
+        return *this;
+    }
+    // start of the characters left which need to be moved down.
+    const size_t remainder = pos + n;
 
-    // len > 0 and no overflow for the string length + terminating nul.
-    if (len > 0 && (total_len + 1) > mLength)
+    // Truncate, even if there is an overflow.
+    if (remainder >= mLength || remainder < pos)
+    {
+        *(mData + pos) = '\0';
+        mLength = pos;
+        return *this;
+    }
+    // remainder < mLength and allocation guarantees to be at least
+    // mLength + 1
+    size_t left = mLength - remainder + 1;
+    value_type *d = mData + pos;
+    value_type *s = mData + remainder;
+    memmove(d, s, left);
+    mLength -= n;
+    return *this;
+}
+
+void string::Append(const value_type *str, size_type n)
+{
+    const size_type total_len = mLength + n;
+
+    // n > 0 and no overflow for the string length + terminating null.
+    if (n > 0 && (total_len + 1) > mLength)
     {
         if (total_len > mCapacity)
         {
@@ -259,13 +281,13 @@ void string::Append(const char *str, size_t len)
                 return;
             }
         }
-        memcpy(mData + mLength, str, len);
+        memcpy(mData + mLength, str, n);
         mLength = total_len;
         mData[mLength] = '\0';
     }
 }
 
-string& string::append(const char *str)
+string& string::append(const value_type *str)
 {
     if (NULL != str)
     {
@@ -274,20 +296,20 @@ string& string::append(const char *str)
     return *this;
 }
 
-string& string::append(const char *str, size_t len)
+string& string::append(const value_type *str, size_type n)
 {
     if (NULL != str)
     {
-        Append(str, len);
+        Append(str, n);
     }
     return *this;
 }
 
-string& string::append(const char *str, size_t idx, size_t len)
+string& string::append(const value_type *str, size_type pos, size_type n)
 {
     if (NULL != str)
     {
-        Append(str + idx, len);
+        Append(str + pos, n);
     }
     return *this;
 }
@@ -303,7 +325,7 @@ void string::push_back(const char c)
     // Check we don't overflow.
     if (mLength + 2 > mLength)
     {
-        const size_t total_len = mLength + 1;
+        const size_type total_len = mLength + 1;
 
         if (total_len > mCapacity)
         {
@@ -336,7 +358,7 @@ int string::compare(const string& other) const
     }
 }
 
-int string::compare(const char *other) const
+int string::compare(const value_type *other) const
 {
     if (NULL == other)
     {
@@ -359,7 +381,7 @@ bool operator==(const string& left, const string& right)
     }
 }
 
-bool operator==(const string& left, const char *right)
+bool operator==(const string& left, const string::value_type *right)
 {
     if (NULL == right)
     {
@@ -370,7 +392,7 @@ bool operator==(const string& left, const char *right)
     return std::strcmp(left.mData, right) == 0;
 }
 
-void string::reserve(size_t size)
+void string::reserve(size_type size)
 {
     if (0 == size)
     {
@@ -388,7 +410,6 @@ void string::reserve(size_t size)
             SafeRealloc(mLength);
         }
     }
-    // There is no overflow.
     else if (size > mLength)
     {
         SafeRealloc(size);
@@ -398,9 +419,9 @@ void string::reserve(size_t size)
 void string::swap(string& other)
 {
     if (this == &other) return;
-    char *const tmp_mData = mData;
-    const size_t tmp_mCapacity = mCapacity;
-    const size_t tmp_mLength = mLength;
+    value_type *const tmp_mData = mData;
+    const size_type tmp_mCapacity = mCapacity;
+    const size_type tmp_mLength = mLength;
 
     mData = other.mData;
     mCapacity = other.mCapacity;
@@ -411,56 +432,56 @@ void string::swap(string& other)
     other.mLength = tmp_mLength;
 }
 
-const char& string::operator[](const size_t idx) const
+const char& string::operator[](const size_type pos) const
 {
-    return mData[idx];
+    return mData[pos];
 }
 
-char& string::operator[](const size_t idx)
+char& string::operator[](const size_type pos)
 {
-    return mData[idx];
+    return mData[pos];
 }
 
 string& string::assign(const string& str)
 {
     clear();
-    Constructor(str.mData, str.mLength);
+    Constructor(str.mData, 0, str.mLength);
     return *this;
 }
 
-string& string::assign(const string& str, size_t pos, size_t len)
+string& string::assign(const string& str, size_type pos, size_type n)
 {
     if (pos >= str.mLength)
     {  // pos is out of bound
         return *this;
     }
-    if (len <= str.mLength - pos)
+    if (n <= str.mLength - pos)
     {
         clear();
-        Constructor(str.mData, pos, len);
+        Constructor(str.mData, pos, n);
     }
     return *this;
 }
 
-string& string::assign(const char *str)
+string& string::assign(const value_type *str)
 {
     if (NULL == str)
     {
         return *this;
     }
     clear();
-    Constructor(str, strlen(str));
+    Constructor(str, 0, strlen(str));
     return *this;
 }
 
-string& string::assign(const char *array, size_t len)
+string& string::assign(const value_type *array, size_type n)
 {
-    if (NULL == array || 0 == len)
+    if (NULL == array || 0 == n)
     {
         return *this;
     }
     clear();
-    Constructor(array, len);
+    Constructor(array, 0, n);
     return *this;
 }
 
@@ -471,7 +492,7 @@ string& string::operator=(char c)
     return *this;
 }
 
-string::size_type string::find(const char *str, size_type pos) const
+string::size_type string::find(const value_type *str, size_type pos) const
 {
 
     if (NULL == str)
@@ -479,7 +500,7 @@ string::size_type string::find(const char *str, size_type pos) const
         return string::npos;
     }
 
-    // Empty string is found everwhere except beyond the end. It is
+    // Empty string is found everywhere except beyond the end. It is
     // possible to find the empty string right after the last char,
     // hence we used mLength and not mLength - 1 in the comparison.
     if (*str == '\0')
@@ -492,16 +513,13 @@ string::size_type string::find(const char *str, size_type pos) const
         return string::npos;
     }
 
-    char *idx = std::strstr(mData + pos, str);
+    value_type *idx = std::strstr(mData + pos, str);
 
     if (NULL == idx)
     {
         return string::npos;
     }
-
-    const std::ptrdiff_t delta = idx - mData;
-
-    return static_cast<size_type>(delta);
+    return static_cast<size_type>(idx - mData);
 }
 
 }  // namespace std

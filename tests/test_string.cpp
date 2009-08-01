@@ -33,11 +33,8 @@
 #endif
 #include <climits>
 #include <cstring>
-#include "macros.h"
+#include "common.h"
 
-#ifndef MAX_SIZE_T
-#define MAX_SIZE_T           (~(size_t)0)
-#endif
 
 namespace android {
 using std::string;
@@ -99,7 +96,10 @@ bool testConstructorString()
     string str2 (str1);
     EXPECT_TRUE(str1.size() == 21);
 
-    const string str3("scott mills cracks me up");
+    const char literal[] = "scott mills cracks me up";
+    const string str3(literal);
+    EXPECT_TRUE(str3 == literal);
+
     string str4(str3, 12);
     EXPECT_TRUE(strcmp("cracks me up", str4.c_str()) == 0);
 
@@ -117,6 +117,12 @@ bool testConstructorString()
 
     string str9(str3, 24, 1);
     EXPECT_TRUE(strcmp("", str9.c_str()) == 0);
+
+    string str10(str3, 0);
+    EXPECT_TRUE(strcmp(literal, str10.c_str()) == 0);
+
+    string str11(str3, 6);
+    EXPECT_TRUE(strcmp("mills cracks me up", str11.c_str()) == 0);
 
     return true;
 }
@@ -158,11 +164,16 @@ bool testConstructorRepeatChar()
     EXPECT_TRUE(str02.size() == 10);
     EXPECT_TRUE(str02.capacity() == 10);
 
-    for (int i = 0; i < 100; ++i)
+    for (size_t i = 0; i < 100; ++i)
     {
         string str03(i, 'x');
 
+        EXPECT_TRUE(str03[i] == '\0');
+        EXPECT_TRUE(str03.length() == i);
+
         str03.reserve(i + 20);
+        EXPECT_TRUE(str03.capacity() == i + 20);
+        EXPECT_TRUE(str03.length() == i);
         EXPECT_TRUE(str03[i] == '\0');
     }
 
@@ -316,7 +327,7 @@ bool testReserve()
     str07.reserve(10);
     EXPECT_TRUE(str07.capacity() == 10);
 
-    str07.reserve(MAX_SIZE_T);
+    str07.reserve(kMaxSizeT);
 
     EXPECT_TRUE(str07.capacity() == 10);
 
@@ -378,9 +389,9 @@ bool testAppend()
     string str12("original");
     char dummy[] = "unused";
     // We lie about the size but that is ok. Since the lenght of the new string
-    // is going to be MAX_SIZE_T, the call will have not effect (there is no
+    // is going to be kMaxSizeT, the call will have not effect (there is no
     // space for the trailing '\0').
-    str12.append(dummy, MAX_SIZE_T);
+    str12.append(dummy, kMaxSizeT);
     EXPECT_TRUE(str12 == "original");
 
     return true;
@@ -752,6 +763,145 @@ bool testFind()
   return true;
 }
 
+bool testCapacity()
+{
+  string empty_string;
+
+  EXPECT_TRUE(empty_string.capacity() == 0);
+  EXPECT_TRUE(empty_string.size() == 0);
+
+  const char *text = "non empty string";
+  const size_t len = strlen(text);
+  string str01(text);
+
+  EXPECT_TRUE(str01.capacity() == len);
+  EXPECT_TRUE(str01.size() == len);
+  return true;
+}
+
+bool testClear()
+{
+  string empty_string;
+
+  empty_string.clear();
+  EXPECT_TRUE(empty_string.capacity() == 0);
+  EXPECT_TRUE(empty_string.size() == 0);
+
+  string str01("non empty string");
+
+  str01.clear();
+  EXPECT_TRUE(str01.capacity() == 0);
+  EXPECT_TRUE(str01.size() == 0);
+  EXPECT_TRUE(str01.empty());
+  return true;
+}
+
+bool testErase()
+{
+  {
+    string empty_string;
+
+    empty_string.erase();
+    EXPECT_TRUE(empty_string.capacity() == 0);
+    EXPECT_TRUE(empty_string.size() == 0);
+
+    empty_string.erase(kMaxSizeT);
+    EXPECT_TRUE(empty_string.capacity() == 0);
+    EXPECT_TRUE(empty_string.size() == 0);
+
+    empty_string.erase(kMaxSizeT, kMaxSizeT);
+    EXPECT_TRUE(empty_string.capacity() == 0);
+    EXPECT_TRUE(empty_string.size() == 0);
+  }
+
+  {
+    string str01("a");
+
+    str01.erase();
+    EXPECT_TRUE(str01.capacity() == 1);
+    EXPECT_TRUE(str01.size() == 0);
+  }
+
+  {
+    string str02("a");
+
+    str02.erase(kMaxSizeT);
+    EXPECT_TRUE(str02.capacity() == 1);
+    EXPECT_TRUE(str02.size() == 1);
+  }
+
+  {
+    string str03("a");
+
+    str03.erase(0, kMaxSizeT);
+    EXPECT_TRUE(str03.capacity() == 1);
+    EXPECT_TRUE(str03.size() == 0);
+  }
+
+  {
+    string str04("a");
+
+    str04.erase(1, kMaxSizeT);
+    EXPECT_TRUE(str04.capacity() == 1);
+    EXPECT_TRUE(str04.size() == 1);
+  }
+
+  {
+    string str05("abcd");
+
+    str05.erase(1, 2);
+    EXPECT_TRUE(str05.capacity() == 4);
+    EXPECT_TRUE(str05.size() == 2);
+    EXPECT_TRUE(str05 == "ad");
+  }
+
+  {
+    string str06("abcd");
+
+    str06.erase(0, 1);
+    EXPECT_TRUE(str06.capacity() == 4);
+    EXPECT_TRUE(str06.size() == 3);
+    EXPECT_TRUE(str06 == "bcd");
+  }
+
+  {
+    // overlap
+    string str07("oh my god (You think I'm in control)");
+
+    str07.erase(0, strlen("oh my god "));
+    EXPECT_TRUE(str07.size() == 26);
+    EXPECT_TRUE(str07 == "(You think I'm in control)");
+  }
+
+  return true;
+}
+
+bool testSubstr()
+{
+    const char literal[] = "basement jaxx";
+    const string str01(literal);
+    string str02;
+
+    str02 = str01.substr(0, 5);
+    EXPECT_TRUE(str02 == "basem");
+
+    str02 = str01.substr(0, 8);
+    EXPECT_TRUE(str02 == "basement");
+
+    str02 = str01.substr(0, string::npos);
+    EXPECT_TRUE(str02 == "basement jaxx");
+
+    str02 = str01.substr();
+    EXPECT_TRUE(str02 == "basement jaxx");
+
+    str02 = str01.substr(9);
+    EXPECT_TRUE(str02 == "jaxx");
+
+    str02 = str01.substr(9, string::npos);
+    EXPECT_TRUE(str02 == "jaxx");
+    return true;
+}
+
 }  // namespace android
 
 int main(int argc, char **argv)
@@ -773,5 +923,9 @@ int main(int argc, char **argv)
     FAIL_UNLESS(testSwap);
     FAIL_UNLESS(testPushBack);
     FAIL_UNLESS(testFind);
+    FAIL_UNLESS(testCapacity);
+    FAIL_UNLESS(testClear);
+    FAIL_UNLESS(testErase);
+    FAIL_UNLESS(testSubstr);
     return kPassed;
 }
